@@ -1,0 +1,1 @@
+A promise rejected with, or a `throw` of, a value that is not an `Error` (a string, or an object with a `message`) now reaches `frontend_exception_handler` with its text, instead of as `undefined: undefined`.

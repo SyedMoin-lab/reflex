@@ -914,6 +914,27 @@ const describeScriptError = (error) => {
 };
 
 /**
+ * Describe an uncaught error, or the reason of an unhandled promise rejection,
+ * for the backend's frontend exception handler.
+ *
+ * Any value can be thrown or rejected with. One without a message is described
+ * by its text, which is cut like that of an error a script threw.
+ * @param error The thrown value, which need not be an Error.
+ * @param {string} [location] Where it was thrown, used when it has no stack.
+ * @returns {string} The error's name and message, then its stack on a new line.
+ */
+const describeUncaughtError = (error, location = "") => {
+  try {
+    const name = error?.name ?? "Error";
+    const message = error?.message ?? clipErrorText(String(error));
+    const stack = error?.stack ?? location;
+    return `${name}: ${message}` + (stack && `\n${stack}`);
+  } catch {
+    return `Error: ${UNDESCRIBABLE_ERROR}` + (location && `\n${location}`);
+  }
+};
+
+/**
  * Whether a value is a DOM node or a window, of this page or of an iframe.
  *
  * An iframe's nodes are instances of the iframe's own Node, not this page's,
@@ -2614,12 +2635,13 @@ export const useEventLoop = (
     }
 
     window.onerror = function (msg, url, lineNo, columnNo, error) {
+      const location = "    at " + url + ":" + lineNo + ":" + columnNo;
       addEvents([
         ReflexEvent(`${app.exception_state_name}.handle_frontend_exception`, {
           // Some error events (e.g. a ResizeObserver loop) have no Error object.
           info: error
-            ? error.name + ": " + error.message + "\n" + error.stack
-            : msg + "\n    at " + url + ":" + lineNo + ":" + columnNo,
+            ? describeUncaughtError(error, url ? location : "")
+            : msg + "\n" + location,
           component_stack: "",
         }),
       ]);
@@ -2631,12 +2653,7 @@ export const useEventLoop = (
     window.onunhandledrejection = function (event) {
       addEvents([
         ReflexEvent(`${app.exception_state_name}.handle_frontend_exception`, {
-          info:
-            event.reason?.name +
-            ": " +
-            event.reason?.message +
-            "\n" +
-            event.reason?.stack,
+          info: describeUncaughtError(event.reason),
           component_stack: "",
         }),
       ]);

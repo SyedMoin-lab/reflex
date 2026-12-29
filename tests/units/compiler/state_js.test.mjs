@@ -863,6 +863,74 @@ test("window.onerror preserves the original Error message", async () => {
   assert.equal(event.payload.component_stack, "");
 });
 
+const UNDESCRIBABLE =
+  "Error: The script threw a value whose name, message or stack cannot be read.";
+const stackless = new RangeError("no stack");
+delete stackless.stack;
+const realError = new TypeError("real");
+realError.stack = "TypeError: real\n    at app.js:1:2";
+
+for (const [name, thrown, rejected, uncaught] of [
+  ["a string", "boom", "Error: boom", "Error: boom\n    at app.js:3:4"],
+  [
+    "an object with a message",
+    { code: 4001, message: "User rejected the request." },
+    "Error: User rejected the request.",
+    "Error: User rejected the request.\n    at app.js:3:4",
+  ],
+  [
+    "an Error without a stack",
+    stackless,
+    "RangeError: no stack",
+    "RangeError: no stack\n    at app.js:3:4",
+  ],
+  [
+    "a value String() rejects",
+    Object.create(null),
+    UNDESCRIBABLE,
+    `${UNDESCRIBABLE}\n    at app.js:3:4`,
+  ],
+  [
+    "an Error",
+    realError,
+    "TypeError: real\nTypeError: real\n    at app.js:1:2",
+    "TypeError: real\nTypeError: real\n    at app.js:1:2",
+  ],
+]) {
+  test(`an uncaught error reports ${name}`, async () => {
+    const { harness, effects, sent } = await mountEventLoop();
+    for (const effect of effects) effect();
+
+    harness.window.onunhandledrejection({ reason: thrown });
+    harness.window.onerror("Uncaught", "app.js", 3, 4, thrown);
+    harness.window.onerror(undefined, null, null, null, thrown);
+    await new Promise((resolve) => setImmediate(resolve));
+
+    assert.deepEqual(
+      sent
+        .filter((e) => e.name === "exception.handle_frontend_exception")
+        .map((e) => [e.payload.info, e.payload.component_stack]),
+      [rejected, uncaught, rejected].map((info) => [info, ""]),
+    );
+  });
+}
+
+test("a rejection without a reason, or with a long one, is described", async () => {
+  const { harness, effects, sent } = await mountEventLoop();
+  for (const effect of effects) effect();
+
+  harness.window.onunhandledrejection({ reason: undefined });
+  harness.window.onunhandledrejection({ reason: "x".repeat(5000) });
+  await new Promise((resolve) => setImmediate(resolve));
+
+  assert.deepEqual(
+    sent
+      .filter((e) => e.name === "exception.handle_frontend_exception")
+      .map((e) => e.payload.info),
+    ["Error: undefined", `Error: ${"x".repeat(3999)}…`],
+  );
+});
+
 test("a storage event syncs every synced var that shares the storage name", async () => {
   const clientStorage = {
     local_storage: {
