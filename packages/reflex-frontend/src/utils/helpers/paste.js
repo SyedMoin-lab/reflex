@@ -54,54 +54,36 @@ export default function usePasteHandler(target_ids, event_actions, on_paste) {
       });
     };
 
-    let cleanupListeners = null;
-    let observer = null;
-
-    const attachListeners = (targets) => {
-      for (const target of targets) {
-        target.addEventListener("paste", handle_paste, false);
-      }
-      return () => {
-        for (const target of targets) {
-          target.removeEventListener("paste", handle_paste, false);
-        }
-      };
-    };
-
-    const tryAttach = () => {
-      if (target_ids.length === 0) {
-        cleanupListeners = attachListeners([document]);
-        return true;
-      }
-      const targets = target_ids
-        .map((id) => document.getElementById(id))
-        .filter((element) => !!element);
-
-      if (targets.length === target_ids.length) {
-        cleanupListeners = attachListeners(targets);
-        return true;
-      }
-
-      return false;
-    };
-
-    if (!tryAttach()) {
-      observer = new MutationObserver(() => {
-        if (tryAttach()) {
-          observer.disconnect();
-          observer = null;
-        }
-      });
-      observer.observe(document.body, { childList: true, subtree: true });
+    if (target_ids.length === 0) {
+      document.addEventListener("paste", handle_paste, false);
+      return () => document.removeEventListener("paste", handle_paste, false);
     }
 
+    let targets = [];
+    const detach = (target) =>
+      target.removeEventListener("paste", handle_paste, false);
+
+    const attachToCurrentTargets = () => {
+      const current = target_ids
+        .map((id) => document.getElementById(id))
+        .filter((element) => !!element);
+      for (const target of targets) {
+        if (!current.includes(target)) detach(target);
+      }
+      for (const target of current) {
+        // Does nothing for an element that already has this listener.
+        target.addEventListener("paste", handle_paste, false);
+      }
+      targets = current;
+    };
+
+    attachToCurrentTargets();
+    const observer = new MutationObserver(attachToCurrentTargets);
+    observer.observe(document.body, { childList: true, subtree: true });
+
     return () => {
-      if (observer) {
-        observer.disconnect();
-      }
-      if (cleanupListeners) {
-        cleanupListeners();
-      }
+      observer.disconnect();
+      targets.forEach(detach);
     };
   }, [target_ids]);
 }
